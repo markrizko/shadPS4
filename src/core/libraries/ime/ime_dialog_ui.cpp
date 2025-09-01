@@ -177,9 +177,12 @@ bool ImeDialogState::ConvertUTF8ToOrbis(const char* utf8_text, std::size_t utf8_
 ImeDialogUi::ImeDialogUi(ImeDialogState* state, OrbisImeDialogStatus* status,
                          OrbisImeDialogResult* result)
     : state(state), status(status), result(result) {
-
     if (state && *status == OrbisImeDialogStatus::Running) {
         AddLayer(this);
+        // Create and activate onscreen keyboard layer for name entry
+        keyboard_layer = std::make_unique<ImGui::OnscreenKeyboardLayer>(state->current_text);
+        keyboard_layer->Activate();
+        ImGui::Layer::AddLayer(keyboard_layer.get());
     }
 }
 
@@ -224,6 +227,10 @@ ImeDialogUi& ImeDialogUi::operator=(ImeDialogUi&& other) {
 
 void ImeDialogUi::Free() {
     RemoveLayer(this);
+    if (keyboard_layer) {
+        ImGui::Layer::RemoveLayer(keyboard_layer.get());
+        keyboard_layer.reset();
+    }
 }
 
 void ImeDialogUi::Draw() {
@@ -232,50 +239,42 @@ void ImeDialogUi::Draw() {
     if (!state) {
         return;
     }
-
     if (!status || *status != OrbisImeDialogStatus::Running) {
         return;
     }
-
     const auto& ctx = *GetCurrentContext();
     const auto& io = ctx.IO;
-
     ImVec2 window_size;
-
     if (state->is_multi_line) {
         window_size = {500.0f, 300.0f};
     } else {
         window_size = {500.0f, 150.0f};
     }
-
     CentralizeNextWindow();
     SetNextWindowSize(window_size);
     SetNextWindowCollapsed(false);
-
     if (first_render || !io.NavActive) {
         SetNextWindowFocus();
     }
-
     if (Begin("IME Dialog##ImeDialog", nullptr,
               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings)) {
         DrawPrettyBackground();
-
         if (!state->title.empty()) {
             SetWindowFontScale(1.7f);
             TextUnformatted(state->title.data());
             SetWindowFontScale(1.0f);
         }
-
         if (state->is_multi_line) {
             DrawMultiLineInputText();
         } else {
             DrawInputText();
         }
-
+        // Draw onscreen keyboard if active
+        if (keyboard_layer && keyboard_layer->IsActive()) {
+            keyboard_layer->Draw();
+        }
         SetCursorPosY(GetCursorPosY() + 10.0f);
-
         const char* button_text;
-
         switch (state->enter_label) {
         case OrbisImeEnterLabel::Go:
             button_text = "Go##ImeDialogOK";
@@ -291,29 +290,30 @@ void ImeDialogUi::Draw() {
             button_text = "OK##ImeDialogOK";
             break;
         }
-
         float button_spacing = 10.0f;
         float total_button_width = BUTTON_SIZE.x * 2 + button_spacing;
         float button_start_pos = (window_size.x - total_button_width) / 2.0f;
-
         SetCursorPosX(button_start_pos);
-
         if (Button(button_text, BUTTON_SIZE) ||
             (!state->is_multi_line && IsKeyPressed(ImGuiKey_Enter))) {
             *status = OrbisImeDialogStatus::Finished;
             result->endstatus = OrbisImeDialogEndStatus::Ok;
+            if (keyboard_layer) keyboard_layer->Deactivate();
         }
-
         SameLine(0.0f, button_spacing);
-
         if (Button("Cancel##ImeDialogCancel", BUTTON_SIZE)) {
             *status = OrbisImeDialogStatus::Finished;
             result->endstatus = OrbisImeDialogEndStatus::UserCanceled;
+            if (keyboard_layer) keyboard_layer->Deactivate();
         }
     }
     End();
-
     first_render = false;
+void ImeDialogUi::OnControllerInput(int button, int axis, int value) {
+    if (keyboard_layer && keyboard_layer->IsActive()) {
+        keyboard_layer->OnControllerInput(button, axis, value);
+    }
+}
 }
 
 void ImeDialogUi::DrawInputText() {

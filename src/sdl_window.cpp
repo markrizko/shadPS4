@@ -555,23 +555,25 @@ void WindowSDL::OnKeyboardMouseInput(const SDL_Event* event) {
 }
 
 void WindowSDL::OnGamepadEvent(const SDL_Event* event) {
+    // Forward to IME onscreen keyboard if active
+    #include "sdl_window_ime_hook.h"
+    if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        int button = (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ? event->gbutton.button : -1;
+        int axis = (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) ? event->gaxis.axis : -1;
+        int value = (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) ? event->gaxis.value : 0;
+        if (Frontend::ForwardImeControllerEvent(button, axis, value)) {
+            return;
+        }
+    }
     bool input_down = event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
                       event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     Input::InputEvent input_event = Input::InputBinding::GetInputEventFromSDLEvent(*event);
-
-    // the touchpad button shouldn't be rebound to anything else,
-    // as it would break the entire touchpad handling
-    // You can still bind other things to it though
     if (event->gbutton.button == SDL_GAMEPAD_BUTTON_TOUCHPAD) {
         controller->CheckButton(0, OrbisPadButtonDataOffset::TouchPad, input_down);
         return;
     }
-
-    // add/remove it from the list
     bool inputs_changed = Input::UpdatePressedKeys(input_event);
-
     if (inputs_changed) {
-        // process hotkeys
         if (event->type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
             process_hotkeys = true;
         } else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
@@ -587,8 +589,6 @@ void WindowSDL::OnGamepadEvent(const SDL_Event* event) {
                 }
             }
         }
-
-        // update bindings
         Input::ActivateOutputsFromInputs();
     }
 }

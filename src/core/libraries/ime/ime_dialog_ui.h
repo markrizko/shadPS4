@@ -68,6 +68,11 @@ class ImeDialogUi final : public ImGui::Layer {
     bool first_render = true;
     std::mutex draw_mutex;
 
+// ...existing code...
+    // Onscreen keyboard integration
+#include "imgui/onscreen_keyboard_layer.h"
+    std::unique_ptr<ImGui::OnscreenKeyboardLayer> keyboard_layer;
+
 public:
     explicit ImeDialogUi(ImeDialogState* state = nullptr, OrbisImeDialogStatus* status = nullptr,
                          OrbisImeDialogResult* result = nullptr);
@@ -77,6 +82,7 @@ public:
     ImeDialogUi& operator=(ImeDialogUi&& other);
 
     void Draw() override;
+    void OnControllerInput(int button, int axis, int value);
 
 private:
     void Free();
